@@ -15,16 +15,17 @@ jobs:
           java-version: 17
       - name: Download Walow from old repo
         run: |
-          curl -L -o index.html https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/index.html
-          curl -L -o manifest.json https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/manifest.json || true
-          curl -L -o icon.png https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/icon.png || true
-          ls -lh
-          head -5 index.html
+          mkdir -p www
+          curl -L -o www/index.html https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/index.html
+          curl -L -o www/manifest.json https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/manifest.json || true
+          curl -L -o www/icon.png https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/icon.png || true
+          ls -lh www
+          head -5 www/index.html
       - name: Make Android app
         run: |
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init Walow com.walow.music --web-dir=.
+          npx cap init Walow com.walow.music --web-dir=www
           npx cap add android
           npx cap sync android
       - name: Add background mic permissions
