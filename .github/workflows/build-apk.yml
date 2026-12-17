@@ -19,8 +19,6 @@ jobs:
           curl -L -o www/index.html https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/index.html
           curl -L -o www/manifest.json https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/manifest.json || true
           curl -L -o www/icon.png https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/icon.png || true
-          ls -lh www
-          head -5 www/index.html
       - name: Make Android app
         run: |
           npm init -y
@@ -28,10 +26,103 @@ jobs:
           npx cap init Walow com.walow.music --web-dir=www
           npx cap add android
           npx cap sync android
-      - name: Add background mic permissions
+      - name: Add background mic service
         run: |
+          PKG=android/app/src/main/java/com/walow/music
+          mkdir -p $PKG
+          cat > $PKG/WalowVoiceService.java <<'JAVA'
+          package com.walow.music;
+          import android.app.*;
+          import android.content.*;
+          import android.os.*;
+          import android.speech.*;
+          import androidx.core.app.NotificationCompat;
+          import java.util.*;
+          public class WalowVoiceService extends Service {
+            SpeechRecognizer sr; Handler h=new Handler(Looper.getMainLooper()); boolean listening=false;
+            public IBinder onBind(Intent i){return null;}
+            public int onStartCommand(Intent i,int f,int id){
+              NotificationChannel ch=new NotificationChannel("walow","Walow",NotificationManager.IMPORTANCE_LOW);
+              getSystemService(NotificationManager.class).createNotificationChannel(ch);
+              Notification n=new NotificationCompat.Builder(this,"walow").setContentTitle("والو يسمعك").setContentText("قل: والو أغنية...").setSmallIcon(android.R.drawable.ic_btn_speak_now).build();
+              startForeground(1,n);
+              h.post(this::startListen);
+              return START_STICKY;
+            }
+            void startListen(){
+              if(listening) return;
+              if(sr!=null){try{sr.destroy();}catch(Exception e){}}
+              sr=SpeechRecognizer.createSpeechRecognizer(this);
+              sr.setRecognitionListener(new RecognitionListener(){
+                public void onReadyForSpeech(Bundle p){}
+                public void onBeginningOfSpeech(){}
+                public void onRmsChanged(float v){}
+                public void onBufferReceived(byte[] b){}
+                public void onEndOfSpeech(){listening=false;}
+                public void onError(int e){listening=false;h.postDelayed(WalowVoiceService.this::startListen,600);}
+                public void onResults(Bundle r){
+                  listening=false;
+                  ArrayList<String> t=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                  if(t!=null&&!t.isEmpty()) handle(t.get(0));
+                  h.postDelayed(WalowVoiceService.this::startListen,400);
+                }
+                public void onPartialResults(Bundle r){}
+                public void onEvent(int e,Bundle p){}
+              });
+              Intent in=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              in.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              in.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ar-SA");
+              in.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,false);
+              try{sr.startListening(in);listening=true;}catch(Exception e){listening=false;h.postDelayed(this::startListen,800);}
+            }
+            void handle(String text){
+              String s=text.trim();
+              String[] wakes={"يا والو","والو","يا ولو","ولو"};
+              for(String w:wakes){
+                int idx=s.indexOf(w);
+                if(idx>=0){
+                  String cmd=s.substring(idx+w.length()).trim();
+                  if(cmd.length()<2) cmd="التالي";
+                  Intent b=new Intent("com.walow.VOICE_CMD");
+                  b.putExtra("cmd",cmd); b.setPackage(getPackageName());
+                  sendBroadcast(b);
+                  return;
+                }
+              }
+            }
+          }
+          JAVA
+          cat > $PKG/MainActivity.java <<'JAVA'
+          package com.walow.music;
+          import android.Manifest;
+          import android.content.*;
+          import android.content.pm.PackageManager;
+          import android.os.*;
+          import androidx.core.app.ActivityCompat;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            BroadcastReceiver rcv;
+            public void onCreate(Bundle s){
+              super.onCreate(s);
+              ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.RECORD_AUDIO,Manifest.permission.POST_NOTIFICATIONS},1);
+              rcv=new BroadcastReceiver(){
+                public void onReceive(Context c,Intent i){
+                  String cmd=i.getStringExtra("cmd");
+                  if(cmd==null) return;
+                  String js="if(window.voiceCmd)voiceCmd("+org.json.JSONObject.quote(cmd)+");";
+                  getBridge().getWebView().post(()->getBridge().getWebView().evaluateJavascript(js,null));
+                }
+              };
+              registerReceiver(rcv,new IntentFilter("com.walow.VOICE_CMD"),Context.RECEIVER_NOT_EXPORTED);
+              Intent svc=new Intent(this,WalowVoiceService.class);
+              if(Build.VERSION.SDK_INT>=26) startForegroundService(svc); else startService(svc);
+            }
+          }
+          JAVA
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's#</manifest>#<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/><uses-permission android:name="android.permission.WAKE_LOCK"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/></manifest>#' $MANIFEST
+          sed -i 's#</application>#<service android:name=".WalowVoiceService" android:foregroundServiceType="microphone" android:exported="false"/></application>#' $MANIFEST
+          cat $MANIFEST
       - name: Build APK
         run: |
           cd android
