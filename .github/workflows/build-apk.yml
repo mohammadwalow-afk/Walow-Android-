@@ -13,6 +13,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Download Walow from old repo
+        run: |
+          curl -L -o index.html https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/index.html
+          curl -L -o manifest.json https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/manifest.json || true
+          curl -L -o icon.png https://raw.githubusercontent.com/mohammadwalow-afk/Walow-Nagam/main/icon.png || true
+          ls -lh
+          head -5 index.html
       - name: Make Android app
         run: |
           npm init -y
